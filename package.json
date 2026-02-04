@@ -1,0 +1,22 @@
+{
+  "name": "plunderphonic",
+  "version": "0.1.0",
+  "module": "src/cli/main.tsx",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun run src/cli/main.tsx",
+    "build": "bun build src/cli/main.tsx --outdir=dist --target=bun"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "^19.2.11"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "ink": "^6.6.0",
+    "react": "^19.2.4"
+  }
+}
