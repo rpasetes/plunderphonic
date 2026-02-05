@@ -9,6 +9,8 @@ import {
   stopRecording,
   loadWavFile,
   getRecordingDuration,
+  getLiveLevel,
+  isBlackholeReady,
 } from '../audio/recorder';
 import { detectOnsets, calculateWaveformData } from '../audio/analyzer';
 import { extractSliceBuffers, type SliceBuffer } from '../audio/slicer';
@@ -24,6 +26,13 @@ export function App() {
   const [sliceBuffers, setSliceBuffers] = useState<SliceBuffer[]>([]);
   const [highlightedSlice, setHighlightedSlice] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [audioStatus, setAudioStatus] = useState<{ ready: boolean; message: string }>({ ready: false, message: 'Checking audio...' });
+
+  // Check BlackHole status on mount
+  useEffect(() => {
+    const status = isBlackholeReady();
+    setAudioStatus(status);
+  }, []);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | null = null;
@@ -32,9 +41,9 @@ export function App() {
       interval = setInterval(() => {
         dispatch({ type: 'UPDATE_RECORDING_TIME', time: getRecordingDuration() });
 
-        const fakeLevels = Array.from({ length: 5 }, () => Math.random() * 0.8);
-        dispatch({ type: 'UPDATE_LIVE_INPUT', levels: [...state.liveInputLevel, ...fakeLevels].slice(-WAVEFORM_WIDTH) });
-      }, 100);
+        const level = getLiveLevel();
+        dispatch({ type: 'UPDATE_LIVE_INPUT', levels: [...state.liveInputLevel, level].slice(-WAVEFORM_WIDTH) });
+      }, 50); // Poll faster to match Swift's ~50ms output rate
     }
 
     return () => {
@@ -43,6 +52,15 @@ export function App() {
   }, [state.mode, state.liveInputLevel]);
 
   const handleStartRecording = useCallback(async () => {
+    // Re-check audio status before recording
+    const status = isBlackholeReady();
+    setAudioStatus(status);
+
+    if (!status.ready) {
+      setError('BlackHole not ready. Install and reboot first.');
+      return;
+    }
+
     try {
       setError(null);
       await startRecording();
@@ -70,8 +88,8 @@ export function App() {
       }
 
       const slices = detectOnsets(wavData.audioData, wavData.sampleRate, {
-        threshold: 0.2,
-        minSliceDuration: 0.1,
+        threshold: 0.4,  // Higher = less sensitive, fewer false slices
+        minSliceDuration: 0.15,  // Minimum 150ms per slice
         maxSlices: 16,
       });
 
@@ -195,9 +213,20 @@ export function App() {
     return renderFrame(
       <Box flexDirection="column" alignItems="center" paddingY={2}>
         <RecordIndicator mode="idle" />
+        <Box marginTop={1}>
+          <Text color={audioStatus.ready ? 'green' : 'yellow'}>
+            {audioStatus.ready ? '●' : '○'} {audioStatus.message}
+          </Text>
+        </Box>
         {error && (
           <Box marginTop={1}>
             <Text color="red">{error}</Text>
+          </Box>
+        )}
+        {!audioStatus.ready && (
+          <Box marginTop={1} flexDirection="column" alignItems="center">
+            <Text dimColor>After installing, reboot and set up Multi-Output Device</Text>
+            <Text dimColor>in Audio MIDI Setup to hear + record audio</Text>
           </Box>
         )}
       </Box>

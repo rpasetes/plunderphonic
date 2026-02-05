@@ -1,7 +1,67 @@
-import { spawn, ChildProcess } from 'child_process';
+import { spawn, ChildProcess, execSync } from 'child_process';
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+
+export interface AudioDeviceStatus {
+  blackholeInstalled: boolean;
+  blackholeDeviceName: string | null;
+  availableInputDevices: string[];
+}
+
+export function checkAudioDevices(): AudioDeviceStatus {
+  try {
+    // List audio devices using system_profiler
+    const output = execSync('system_profiler SPAudioDataType 2>/dev/null', {
+      encoding: 'utf-8',
+      timeout: 5000,
+    });
+
+    const lines = output.split('\n');
+    const devices: string[] = [];
+    let blackholeDevice: string | null = null;
+
+    for (const line of lines) {
+      // Look for device names (they're indented with specific pattern)
+      const trimmed = line.trim();
+      if (trimmed.endsWith(':') && !trimmed.includes('Audio') && !trimmed.includes('Devices') && !trimmed.includes('Properties')) {
+        const deviceName = trimmed.slice(0, -1);
+        devices.push(deviceName);
+        if (deviceName.toLowerCase().includes('blackhole')) {
+          blackholeDevice = deviceName;
+        }
+      }
+    }
+
+    return {
+      blackholeInstalled: blackholeDevice !== null,
+      blackholeDeviceName: blackholeDevice,
+      availableInputDevices: devices,
+    };
+  } catch {
+    return {
+      blackholeInstalled: false,
+      blackholeDeviceName: null,
+      availableInputDevices: [],
+    };
+  }
+}
+
+export function isBlackholeReady(): { ready: boolean; message: string } {
+  const status = checkAudioDevices();
+
+  if (!status.blackholeInstalled) {
+    return {
+      ready: false,
+      message: 'BlackHole not installed. Run: brew install blackhole-2ch',
+    };
+  }
+
+  return {
+    ready: true,
+    message: `BlackHole ready: ${status.blackholeDeviceName}`,
+  };
+}
 
 export interface RecorderOptions {
   outputPath?: string;
@@ -21,6 +81,8 @@ let recorderState: RecorderState = {
   startTime: null,
   outputPath: null,
 };
+let currentAudioLevel: number = 0;
+let stdoutBuffer: string = '';
 
 const TEMP_DIR = '/tmp/plunderphonic';
 
@@ -58,6 +120,25 @@ export async function startRecording(options: RecorderOptions = {}): Promise<voi
   if (swiftHelperPath && !options.useMock) {
     recorderProcess = spawn(swiftHelperPath, ['--output', outputPath], {
       stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    recorderProcess.stdout?.on('data', (data) => {
+      stdoutBuffer += data.toString();
+      // Parse complete JSON lines
+      const lines = stdoutBuffer.split('\n');
+      stdoutBuffer = lines.pop() || ''; // Keep incomplete line in buffer
+      for (const line of lines) {
+        if (line.trim()) {
+          try {
+            const parsed = JSON.parse(line);
+            if (typeof parsed.level === 'number') {
+              currentAudioLevel = parsed.level;
+            }
+          } catch {
+            // Ignore malformed JSON
+          }
+        }
+      }
     });
 
     recorderProcess.stderr?.on('data', (data) => {
@@ -114,6 +195,8 @@ export async function stopRecording(): Promise<string | null> {
         outputPath: null,
       };
       recorderProcess = null;
+      currentAudioLevel = 0;
+      stdoutBuffer = '';
 
       resolve(outputPath);
     };
@@ -148,6 +231,10 @@ export function getRecordingDuration(): number {
     return 0;
   }
   return (Date.now() - recorderState.startTime) / 1000;
+}
+
+export function getLiveLevel(): number {
+  return currentAudioLevel;
 }
 
 function createMockRecording(filePath: string, durationSec: number): void {
