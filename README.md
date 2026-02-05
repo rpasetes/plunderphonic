@@ -4,21 +4,38 @@ A minimal terminal-based sampler. Record whatever's playing, auto-slice at trans
 
 ## Requirements
 
-- macOS 13+ (for ScreenCaptureKit system audio capture)
+- macOS
 - Bun runtime
+- [BlackHole 2ch](https://existential.audio/blackhole/) (virtual audio driver)
 
 ## Setup
 
 ```bash
+# Install BlackHole
+brew install blackhole-2ch
+
 # Install dependencies
 bun install
 
-# Build Swift audio capture helper (optional, required for system audio)
+# Build Swift audio capture helper
 cd swift && ./build.sh && cd ..
+```
 
+### Audio Routing
+
+BlackHole is a virtual audio device that lets the app capture system audio. To hear audio AND record it:
+
+1. Open **Audio MIDI Setup** (Spotlight → "Audio MIDI Setup")
+2. Click **+** → **Create Multi-Output Device**
+3. Check both your output (speakers/headphones) and **BlackHole 2ch**
+4. Right-click the Multi-Output Device → **Use This Device For Sound Output**
+
+```bash
 # Run the app
 bun run dev
 ```
+
+The app shows BlackHole status on startup — green means ready to record.
 
 ## Usage
 
@@ -53,9 +70,5 @@ Upper row (slices 9-16):
 
 - Bun + TypeScript
 - Ink (React for CLI)
-- ScreenCaptureKit (macOS system audio)
+- BlackHole + AVAudioEngine (system audio capture)
 - Native onset detection
-
-## Note
-
-On first run, macOS will prompt for screen recording permission (required for system audio capture). The app falls back to generating synthetic audio if system audio is unavailable.
